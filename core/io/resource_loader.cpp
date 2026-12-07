@@ -1082,10 +1082,21 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 					load_task.cond_var = memnew(ConditionVariable);
 				}
 				load_task.awaiters_count++;
+				// Sleep without this thread's unlock-allowance-zone mutexes, as the
+				// pool's own waits do. GDScriptCache::get_full_script() compiles inside
+				// such a zone holding GDScriptCache::mutex; a compile on a thread that
+				// waits here for a load the main thread runs would otherwise keep that
+				// mutex while the main thread's load blocks on it (editor deadlock when
+				// script docs regenerate during a plugin's script loads, BROKE-286).
+				WorkerThreadPool::get_singleton()->release_unlock_allowance_zones();
 				do {
 					load_task.cond_var->wait(p_thread_load_lock);
 					DEV_ASSERT(thread_load_tasks.has(p_load_token.local_path) && p_load_token.get_reference_count());
 				} while (load_task.need_wait);
+				// Reacquire in the usual order (zone mutexes before the loader's).
+				p_thread_load_lock.temp_unlock();
+				WorkerThreadPool::get_singleton()->reacquire_unlock_allowance_zones();
+				p_thread_load_lock.temp_relock();
 				load_task.awaiters_count--;
 				if (load_task.awaiters_count == 0) {
 					memdelete(load_task.cond_var);

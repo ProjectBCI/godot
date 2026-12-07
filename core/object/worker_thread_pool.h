@@ -229,6 +229,14 @@ private:
 	void _lock_unlockable_mutexes();
 	void _unlock_unlockable_mutexes();
 
+public:
+	// For a thread about to block outside the pool (e.g. ResourceLoader waiting
+	// on a load another thread runs): drop the mutexes this thread registered
+	// with thread_enter_unlock_allowance_zone() for the duration of the wait,
+	// the way the pool's own waits do. Call reacquire with no other lock held.
+	_FORCE_INLINE_ void release_unlock_allowance_zones() { _unlock_unlockable_mutexes(); }
+	_FORCE_INLINE_ void reacquire_unlock_allowance_zones() { _lock_unlockable_mutexes(); }
+
 protected:
 	static void _bind_methods();
 
