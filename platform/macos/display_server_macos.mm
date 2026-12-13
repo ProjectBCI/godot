@@ -517,6 +517,10 @@ void DisplayServerMacOS::_process_key_events() {
 			k->set_window_id(ke.window_id);
 			get_key_modifier_state(ke.macos_state, k);
 			k->set_pressed(ke.pressed);
+			if (ke.timestamp_usec != 0) { // ProjectBCI (BROKE-298): NSEvent time
+				k->set_timestamp_usec(ke.timestamp_usec);
+				k->set_timestamp_from_os(true);
+			}
 			k->set_echo(ke.echo);
 			k->set_keycode(ke.keycode);
 			k->set_physical_keycode(ke.physical_keycode);
@@ -533,6 +537,10 @@ void DisplayServerMacOS::_process_key_events() {
 				k->set_window_id(ke.window_id);
 				get_key_modifier_state(ke.macos_state, k);
 				k->set_pressed(ke.pressed);
+				if (ke.timestamp_usec != 0) { // ProjectBCI (BROKE-298): NSEvent time
+					k->set_timestamp_usec(ke.timestamp_usec);
+					k->set_timestamp_from_os(true);
+				}
 				k->set_echo(ke.echo);
 				k->set_keycode(Key::NONE);
 				k->set_physical_keycode(Key::NONE);
@@ -547,6 +555,10 @@ void DisplayServerMacOS::_process_key_events() {
 				k->set_window_id(ke.window_id);
 				get_key_modifier_state(ke.macos_state, k);
 				k->set_pressed(ke.pressed);
+				if (ke.timestamp_usec != 0) { // ProjectBCI (BROKE-298): NSEvent time
+					k->set_timestamp_usec(ke.timestamp_usec);
+					k->set_timestamp_from_os(true);
+				}
 				k->set_echo(ke.echo);
 				k->set_keycode(ke.keycode);
 				k->set_physical_keycode(ke.physical_keycode);
@@ -3498,6 +3510,16 @@ DisplayServer *DisplayServerMacOS::create_func(const String &p_rendering_driver,
 		}
 	}
 	return ds;
+}
+
+uint64_t DisplayServerMacOS::ns_event_ticks_usec(double p_event_time) {
+	const uint64_t now_usec = OS::get_singleton()->get_ticks_usec();
+	const double age = [[NSProcessInfo processInfo] systemUptime] - p_event_time;
+	if (age < 0.0 || age > 0.5) {
+		return 0;
+	}
+	const uint64_t age_usec = (uint64_t)(age * 1000000.0);
+	return age_usec < now_usec ? now_usec - age_usec : 0;
 }
 
 Vector<String> DisplayServerMacOS::get_rendering_drivers_func() {

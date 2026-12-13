@@ -47,6 +47,23 @@ int InputEvent::get_device() const {
 	return device;
 }
 
+// No emit_changed(): a stamp is per-delivery data, not an edit of a resource.
+void InputEvent::set_timestamp_usec(uint64_t p_usec) {
+	timestamp_usec = p_usec;
+}
+
+uint64_t InputEvent::get_timestamp_usec() const {
+	return timestamp_usec;
+}
+
+void InputEvent::set_timestamp_from_os(bool p_from_os) {
+	timestamp_from_os = p_from_os;
+}
+
+bool InputEvent::is_timestamp_from_os() const {
+	return timestamp_from_os;
+}
+
 bool InputEvent::is_action(const StringName &p_action, bool p_exact_match) const {
 	return InputMap::get_singleton()->event_is_action(Ref<InputEvent>(const_cast<InputEvent *>(this)), p_action, p_exact_match);
 }
@@ -132,6 +149,15 @@ void InputEvent::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("xformed_by", "xform", "local_ofs"), &InputEvent::xformed_by, DEFVAL(Vector2()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "device"), "set_device", "get_device");
+
+	ClassDB::bind_method(D_METHOD("set_timestamp_usec", "usec"), &InputEvent::set_timestamp_usec);
+	ClassDB::bind_method(D_METHOD("get_timestamp_usec"), &InputEvent::get_timestamp_usec);
+	ClassDB::bind_method(D_METHOD("set_timestamp_from_os", "from_os"), &InputEvent::set_timestamp_from_os);
+	ClassDB::bind_method(D_METHOD("is_timestamp_from_os"), &InputEvent::is_timestamp_from_os);
+	// PROPERTY_USAGE_NONE: per-delivery data, never saved with a resource (an
+	// InputMap event in project.godot must not gain a stamp).
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "timestamp_usec", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_timestamp_usec", "get_timestamp_usec");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "timestamp_from_os", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_timestamp_from_os", "is_timestamp_from_os");
 
 	BIND_CONSTANT(DEVICE_ID_EMULATION);
 	BIND_CONSTANT(DEVICE_ID_KEYBOARD);

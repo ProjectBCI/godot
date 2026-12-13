@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
+#include "core/input/input_key_stamps.h"
 #include "core/io/image.h"
 #include "core/os/process_id.h"
 #include "core/templates/a_hash_map.h"
@@ -55,6 +56,8 @@
 #endif // GLES3_ENABLED
 
 #include <windows.h>
+
+#include "key_stamp_listener_windows.h"
 
 #include <io.h>
 #include <shobjidl.h>
@@ -488,6 +491,10 @@ class DisplayServerWindows : public DisplayServer {
 	int restore_mouse_trails = 0;
 
 	bool use_raw_input = false;
+	// ProjectBCI (BROKE-298): OS arrival times of key transitions, from a
+	// listener thread that owns keyboard Raw Input while it runs.
+	InputKeyStamps key_stamps;
+	KeyStampListenerWindows key_stamp_listener;
 	bool drop_events = false;
 	bool in_dispatch_input_event = false;
 
@@ -514,6 +521,7 @@ class DisplayServerWindows : public DisplayServer {
 	void _set_mouse_mode_impl(DisplayServerEnums::MouseMode p_mode);
 	DisplayServerEnums::WindowID _get_focused_window_or_popup() const;
 	void _register_raw_input_devices(DisplayServerEnums::WindowID p_target_window);
+	void _push_shift_break(USHORT p_make_code, DisplayServerEnums::WindowID p_window_id);
 	bool _has_moving_window() const;
 
 	void _process_activate_event(DisplayServerEnums::WindowID p_window_id);

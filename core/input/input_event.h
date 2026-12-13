@@ -54,6 +54,13 @@ class InputEvent : public Resource {
 
 	int device = 0;
 
+	// ProjectBCI (BROKE-298): when the input happened, in the
+	// Time.get_ticks_usec() base. From the OS where the platform reports it
+	// (timestamp_from_os), else set by Input::parse_input_event() to the time
+	// the event reached it. 0 until then.
+	uint64_t timestamp_usec = 0;
+	bool timestamp_from_os = false;
+
 protected:
 	bool canceled = false;
 	bool pressed = false;
@@ -68,6 +75,11 @@ public:
 
 	void set_device(int p_device);
 	int get_device() const;
+
+	void set_timestamp_usec(uint64_t p_usec);
+	uint64_t get_timestamp_usec() const;
+	void set_timestamp_from_os(bool p_from_os);
+	bool is_timestamp_from_os() const;
 
 	bool is_action(const StringName &p_action, bool p_exact_match = false) const;
 	bool is_action_pressed(const StringName &p_action, bool p_allow_echo = false, bool p_exact_match = false) const;

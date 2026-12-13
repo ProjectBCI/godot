@@ -83,6 +83,8 @@ public:
 		Key key_label = Key::NONE;
 		uint32_t unicode = 0;
 		KeyLocation location = KeyLocation::UNSPECIFIED;
+		// ProjectBCI (BROKE-298): NSEvent time in the get_ticks_usec() base, 0 when unknown.
+		uint64_t timestamp_usec = 0;
 	};
 
 	struct WindowData {
@@ -434,6 +436,11 @@ public:
 
 	static DisplayServer *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
 	static Vector<String> get_rendering_drivers_func();
+
+	// ProjectBCI (BROKE-298): an NSEvent.timestamp (seconds since boot, the
+	// clock NSProcessInfo.systemUptime reads) in the OS::get_ticks_usec() base;
+	// 0 when it is implausible (in the future, or over 0.5 s old).
+	static uint64_t ns_event_ticks_usec(double p_event_time);
 
 	static void register_macos_driver();
 

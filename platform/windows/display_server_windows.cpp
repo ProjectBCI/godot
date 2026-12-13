@@ -381,7 +381,10 @@ void DisplayServerWindows::_register_raw_input_devices(DisplayServerEnums::Windo
 		rid[1].hwndTarget = nullptr;
 	}
 
-	if (RegisterRawInputDevices(rid, 2, sizeof(rid[0])) == FALSE) {
+	// ProjectBCI (BROKE-298): while the key stamp listener runs it owns keyboard
+	// Raw Input (one target per device type per process); register the mouse only.
+	const UINT count = key_stamp_listener.is_active() ? 1 : 2;
+	if (RegisterRawInputDevices(rid, count, sizeof(rid[0])) == FALSE) {
 		// Registration failed.
 		use_raw_input = false;
 	}
@@ -4317,31 +4320,33 @@ void DisplayServerWindows::_process_raw_mouse_motion(const Vector2 &p_relative, 
 	}
 }
 
+// If multiple Shifts are held down at the same time,
+// Windows natively only sends a KEYUP for the last one to be released.
+// All Shift "key up" events are made here from raw input, for consistency.
+void DisplayServerWindows::_push_shift_break(USHORT p_make_code, DisplayServerEnums::WindowID p_window_id) {
+	ERR_FAIL_COND(key_event_pos >= KEY_EVENT_BUFFER_SIZE);
+	const BitField<WinKeyModifierMask> &mods = _get_mods();
+
+	KeyEvent ke;
+	ke.shift = false;
+	ke.altgr = mods.has_flag(WinKeyModifierMask::ALT_GR);
+	ke.alt = mods.has_flag(WinKeyModifierMask::ALT);
+	ke.control = mods.has_flag(WinKeyModifierMask::CTRL);
+	ke.meta = mods.has_flag(WinKeyModifierMask::META);
+	ke.uMsg = WM_KEYUP;
+	ke.window_id = p_window_id;
+
+	ke.wParam = VK_SHIFT;
+	// MakeCode -> 0x2A - left shift, 0x36 - right shift.
+	// Bit 30 -> key was previously down, bit 31 -> key is being released.
+	ke.lParam = p_make_code << 16 | 1 << 30 | 1 << 31;
+	key_event_buffer[key_event_pos++] = ke;
+}
+
 void DisplayServerWindows::_process_raw_input_event(const RAWINPUT &p_raw, DisplayServerEnums::WindowID p_window_id) {
 	if (p_raw.header.dwType == RIM_TYPEKEYBOARD) {
-		if (p_raw.data.keyboard.VKey == VK_SHIFT) {
-			// If multiple Shifts are held down at the same time,
-			// Windows natively only sends a KEYUP for the last one to be released.
-			// Handle all Shift "key up" events here for consistency.
-			if (p_raw.data.keyboard.Flags & RI_KEY_BREAK) {
-				ERR_FAIL_COND(key_event_pos >= KEY_EVENT_BUFFER_SIZE);
-				const BitField<WinKeyModifierMask> &mods = _get_mods();
-
-				KeyEvent ke;
-				ke.shift = false;
-				ke.altgr = mods.has_flag(WinKeyModifierMask::ALT_GR);
-				ke.alt = mods.has_flag(WinKeyModifierMask::ALT);
-				ke.control = mods.has_flag(WinKeyModifierMask::CTRL);
-				ke.meta = mods.has_flag(WinKeyModifierMask::META);
-				ke.uMsg = WM_KEYUP;
-				ke.window_id = p_window_id;
-
-				ke.wParam = VK_SHIFT;
-				// data.keyboard.MakeCode -> 0x2A - left shift, 0x36 - right shift.
-				// Bit 30 -> key was previously down, bit 31 -> key is being released.
-				ke.lParam = p_raw.data.keyboard.MakeCode << 16 | 1 << 30 | 1 << 31;
-				key_event_buffer[key_event_pos++] = ke;
-			}
+		if (p_raw.data.keyboard.VKey == VK_SHIFT && (p_raw.data.keyboard.Flags & RI_KEY_BREAK)) {
+			_push_shift_break(p_raw.data.keyboard.MakeCode, p_window_id);
 		}
 	} else if (mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED && p_raw.header.dwType == RIM_TYPEMOUSE) {
 		_process_raw_mouse_motion(
@@ -4352,6 +4357,22 @@ void DisplayServerWindows::_process_raw_input_event(const RAWINPUT &p_raw, Displ
 }
 
 void DisplayServerWindows::process_raw_input() {
+	// ProjectBCI (BROKE-298): with the key stamp listener running, Shift
+	// releases come from its thread instead of this window's raw input.
+	if (key_stamp_listener.is_active()) {
+		LocalVector<USHORT> shift_codes;
+		key_stamp_listener.take_shift_breaks(shift_codes);
+		if (!shift_codes.is_empty()) {
+			DisplayServerEnums::WindowID key_window = _get_focused_window_or_popup();
+			if (!windows.has(key_window)) {
+				key_window = DisplayServerEnums::MAIN_WINDOW_ID;
+			}
+			for (USHORT code : shift_codes) {
+				_push_shift_break(code, key_window);
+			}
+		}
+	}
+
 	if (!use_raw_input) {
 		return;
 	}
@@ -7124,6 +7145,17 @@ void DisplayServerWindows::_process_key_events() {
 
 				k->set_echo((ke.uMsg == WM_KEYDOWN && (ke.lParam & (1 << 30))));
 
+				// ProjectBCI (BROKE-298): when the key actually moved, from the
+				// listener thread's Raw Input stamp for this scancode and direction.
+				if (key_stamp_listener.is_active()) {
+					const uint32_t code = KeyStampListenerWindows::key_code((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
+					const uint64_t stamp = key_stamps.take(code, ke.uMsg == WM_KEYDOWN, OS::get_singleton()->get_ticks_usec());
+					if (stamp != 0) {
+						k->set_timestamp_usec(stamp);
+						k->set_timestamp_from_os(true);
+					}
+				}
+
 				Input::get_singleton()->parse_input_event(k);
 
 			} break;
@@ -7971,6 +8003,13 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 	}
 
 	_register_raw_input_devices(DisplayServerEnums::INVALID_WINDOW_ID);
+	// ProjectBCI (BROKE-298): takes keyboard Raw Input over from the line above
+	// when it starts; if it can't, keys keep the frame time as before.
+	if (key_stamp_listener.start(&key_stamps)) {
+		print_verbose("Key stamps: Raw Input listener thread (OS times).");
+	} else {
+		print_verbose("Key stamps: unavailable, keys carry the frame time.");
+	}
 
 	String appname;
 	if (Engine::get_singleton()->is_editor_hint()) {
@@ -8461,6 +8500,9 @@ void DisplayServerWindows::register_windows_driver() {
 }
 
 DisplayServerWindows::~DisplayServerWindows() {
+	// ProjectBCI (BROKE-298): join the listener before anything it feeds goes.
+	key_stamp_listener.stop();
+
 	LocalVector<List<FileDialogData *>::Element *> to_remove;
 	for (List<FileDialogData *>::Element *E = file_dialogs.front(); E; E = E->next()) {
 		FileDialogData *fd = E->get();

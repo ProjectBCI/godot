@@ -698,6 +698,7 @@
 			String u32text = String::utf16(text.ptr(), text.length());
 
 			DisplayServerMacOS::KeyEvent ke;
+			ke.timestamp_usec = DisplayServerMacOS::ns_event_ticks_usec([event timestamp]); // ProjectBCI (BROKE-298)
 			ke.window_id = window_id;
 			ke.macos_state = [event modifierFlags];
 			ke.pressed = true;
@@ -718,6 +719,7 @@
 			}
 		} else {
 			DisplayServerMacOS::KeyEvent ke;
+			ke.timestamp_usec = DisplayServerMacOS::ns_event_ticks_usec([event timestamp]); // ProjectBCI (BROKE-298)
 
 			ke.window_id = window_id;
 			ke.macos_state = [event modifierFlags];
@@ -748,6 +750,7 @@
 	ignore_momentum_scroll = true;
 
 	DisplayServerMacOS::KeyEvent ke;
+	ke.timestamp_usec = DisplayServerMacOS::ns_event_ticks_usec([event timestamp]); // ProjectBCI (BROKE-298)
 
 	ke.window_id = window_id;
 	ke.echo = false;
@@ -812,6 +815,7 @@
 
 	if (!ime_input_event_in_progress) {
 		DisplayServerMacOS::KeyEvent ke;
+		ke.timestamp_usec = DisplayServerMacOS::ns_event_ticks_usec([event timestamp]); // ProjectBCI (BROKE-298)
 
 		ke.window_id = window_id;
 		ke.macos_state = [event modifierFlags];

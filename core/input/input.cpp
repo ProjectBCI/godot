@@ -1521,6 +1521,15 @@ void Input::parse_input_event(RequiredParam<InputEvent> rp_event) {
 
 	EXTRACT_PARAM_OR_FAIL(p_event, rp_event);
 
+	// ProjectBCI (BROKE-298): every event carries a time. One the platform
+	// stamped from the OS (or a caller set, e.g. a test injecting a press at an
+	// exact moment) is kept; anything else gets the time it reached Input,
+	// flagged as not from the OS.
+	if (p_event->get_timestamp_usec() == 0) {
+		p_event->set_timestamp_usec(OS::get_singleton()->get_ticks_usec());
+		p_event->set_timestamp_from_os(false);
+	}
+
 #ifdef DEBUG_ENABLED
 	uint64_t curr_frame = Engine::get_singleton()->get_process_frames();
 	if (curr_frame != last_parsed_frame) {
